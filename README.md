@@ -6,7 +6,7 @@ An FRC roboRIO driver station for the **New Nintendo 3DS XL**, using its built-i
 
 ![Interface layout preview](docs/ui-preview.png)
 
-[All screens](docs/renders/screens-closed.png) · [Open selectors](docs/renders/selectors-open.png)
+[Status display](docs/renders/status-states.png) · [Touch screens](docs/renders/screens-closed.png) · [Open selectors](docs/renders/selectors-open.png)
 
 These are layout renders, not console screenshots.
 
@@ -30,7 +30,7 @@ These are layout renders, not console screenshots.
 
 The app supports **Teleop only** and starts disabled. HOME, sleep, connection loss, or missing robot code also disable it. Returning or reconnecting never enables it automatically. Physical buttons are robot inputs; there are no enable/disable button combos.
 
-For the first hardware test, secure the robot and raise its wheels. **ENABLE REQUESTED** shows what the app requests; **ROBOT REPORTS** shows the robot's reported state.
+For the first hardware test, secure the robot and raise its wheels. **ENABLE REQUESTED** shows what the app requests; **Robot reports** shows the robot's reported state.
 
 ## Wi-Fi
 

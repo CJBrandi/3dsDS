@@ -8,7 +8,6 @@
 typedef struct { char ssid[33]; uint8_t bssid[6],channel; WifiSecurity security; } WifiNetwork;
 bool wifi_parse_beacons(const uint8_t *data,size_t length,WifiNetwork *networks,size_t capacity,size_t *count);
 int wifi_team_score(const char *ssid,unsigned team);
-const char *wifi_security_name(WifiSecurity security);
 bool wifi_security_supported(WifiSecurity security);
 /* Native scanner owns its worker and uses only actual infrastructure beacons. */
 typedef struct {

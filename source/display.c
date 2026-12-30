@@ -34,33 +34,44 @@ void paint_begin(int screen) {
 void paint_box(float x,float y,float w,float h,uint32_t rgb) {
     if(frame && w>0 && h>0) C2D_DrawRectSolid(x,y,0,w,h,color(rgb));
 }
-void paint_text(float x,float y,float size,uint32_t rgb,const char *value) {
-    if(!frame) return;
-    C2D_Text text;
-    C2D_TextParse(&text,text_buffer,value);
-    C2D_DrawText(&text,C2D_WithColor,x,y,0,size/30.0f,size/30.0f,color(rgb));
+void paint_circle(float x,float y,float radius,uint32_t rgb) {
+    if(frame) C2D_DrawCircleSolid(x,y,0,radius,color(rgb));
 }
-void paint_feed_line(float x,float y,float width,float size,uint32_t rgb,const char *value) {
-    if(!frame) return;
-    C2D_Text text;
-    C2D_TextParse(&text,text_buffer,value);
-    float w;
-    C2D_TextGetDimensions(&text,size/30.0f,size/30.0f,&w,NULL);
-    float sx=w>width ? size/30.0f*width/w : size/30.0f;
-    C2D_DrawText(&text,C2D_WithColor,x,y,0,sx,size/30.0f,color(rgb));
+void paint_line(float x1,float y1,float x2,float y2,float thickness,uint32_t rgb) {
+    if(frame) C2D_DrawLine(x1,y1,color(rgb),x2,y2,color(rgb),thickness,0);
 }
-void paint_text_centered(float cx,float cy,float size,uint32_t rgb,const char *value) {
-    if(!frame) return;
+void paint_label(float x,float cy,float width,float size,uint32_t rgb,const char *value,bool bold,bool center) {
+    if(!frame || !*value) return;
     C2D_Text text;
     C2D_TextParse(&text,text_buffer,value);
-    float w;
-    C2D_TextGetDimensions(&text,size/30.0f,size/30.0f,&w,NULL);
-    /* Citro2D normalizes glyph cells to 30px; line-feed height includes extra leading. */
-    C2D_DrawText(&text,C2D_WithColor,cx-w/2,cy-size/2,0,size/30.0f,size/30.0f,color(rgb));
+    float w,scale=size/30.0f;
+    C2D_TextGetDimensions(&text,scale,scale,&w,NULL);
+    /* The system font has one weight. Thicken headings with a second pass
+     * over the parsed glyphs, including its offset in alignment and fit. */
+    float extra=bold ? (size>=18 ? 1.0f:0.6f):0;
+    float sx=scale;
+    if(width>0 && w+extra>width) {
+        sx*=(width-extra)/w;
+        w=width-extra;
+    }
+    if(center) x-=(w+extra)/2;
+    float y=cy-size/2;
+    C2D_DrawText(&text,C2D_WithColor,x,y,0,sx,scale,color(rgb));
+    if(bold) C2D_DrawText(&text,C2D_WithColor,x+extra,y,0,sx,scale,color(rgb));
 }
 void paint_end(void) {
     /* ui_draw calls this after each screen; finish only after bottom. */
     static bool top_done;
     if(!top_done) top_done=true;
     else { if(frame) C3D_FrameEnd(0); top_done=false; }
+}
+void paint_round(float x,float y,float w,float h,float r,uint32_t rgb) {
+    if(!frame) return;
+    paint_box(x+r,y,w-2*r,h,rgb);
+    paint_box(x,y+r,r,h-2*r,rgb);
+    paint_box(x+w-r,y+r,r,h-2*r,rgb);
+    paint_circle(x+r,y+r,r,rgb);
+    paint_circle(x+w-r,y+r,r,rgb);
+    paint_circle(x+r,y+h-r,r,rgb);
+    paint_circle(x+w-r,y+h-r,r,rgb);
 }

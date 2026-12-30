@@ -81,7 +81,7 @@ static void poll_feed(uint64_t now,bool available) {
 static uint8_t alliance;
 static unsigned team_number;
 static char target[16];
-static char message[80] = "Set your team number on Drive.";
+static char message[80];
 static bool configured;
 static uint32_t lifecycle_event;
 
@@ -143,10 +143,7 @@ static void load_config(void) {
         wifi_setup.security=fields==4 && security<=WIFI_OPEN ? (WifiSecurity)security:WIFI_UNSUPPORTED;
         wifi_setup.saved_security=wifi_setup.security;
     }
-    if (fields>=2 && a <= 5 && set_team(team)) {
-        alliance = a;
-        snprintf(message, sizeof message, "Ready. Tap ENABLE on the Drive screen.");
-    }
+    if (fields>=2 && a <= 5 && set_team(team)) alliance = a;
     fclose(f);
 }
 static Calendar calendar_now(void) {
@@ -233,7 +230,7 @@ static void edit_team(void) {
     if(swkbdInputText(&kb,text,sizeof text)==SWKBD_BUTTON_RIGHT) {
         char *end; unsigned long team=strtoul(text,&end,10);
         if(text[0] && !*end && team>=1 && team<=25599 && set_team((unsigned)team)) {
-            snprintf(message,sizeof message,"Team %u saved. Robot disabled.",team_number); save_config();
+            message[0]=0; save_config();
         } else snprintf(message,sizeof message,"Invalid team number. No changes.");
     }
     memset(&link_state,0,sizeof link_state);
@@ -266,7 +263,7 @@ static bool select_network(unsigned index) {
        now_ms()-wifi_scan.scanned_at>WIFI_SCAN_FRESH_MS || index>=wifi_scan.count) return false;
     WifiNetwork *n=&wifi_scan.networks[index];
     if(!wifi_security_supported(n->security)) {
-        snprintf(wifi_setup.status,sizeof wifi_setup.status,"%s is unsupported on 3DS.",wifi_security_name(n->security));
+        snprintf(wifi_setup.status,sizeof wifi_setup.status,"Unsupported network.");
         return false;
     }
     if(!wifi_setup_select(n->ssid,n->security)) return false;
@@ -303,7 +300,7 @@ static void draw(const Controls *c, uint64_t now, uint32_t wifi) {
         .wifi_password=wifi_setup.password, .wifi_show_password=show_password,
         .networks=wifi_scan.networks, .network_count=wifi_scan.count, .network_page=network_page,
         .wifi_scanning=wifi_scan.scanning, .wifi_status=wifi_scan.scanning ?
-            wifi_scan.error ? "Wi-Fi scan timed out; waiting for system.":"Scanning nearby 2.4 GHz networks...":wifi_setup.status,
+            wifi_scan.error ? "Wi-Fi scan timed out. Waiting for system.":"":wifi_setup.status,
         .wifi_busy=wifi_setup.busy || wifi_scan.scanning, .wifi_password_set=wifi_setup.password_saved || wifi_setup.password[0],
         .wifi_security=wifi_setup.security, .wifi_available=wifi_setup.available
     };
@@ -359,8 +356,11 @@ int main(int argc, char **argv) {
             wifi_setup_poll(now);
             bool was_scanning=wifi_scan.scanning;
             wifi_scan_poll(now);
-            if(was_scanning && !wifi_scan.scanning && wifi_scan.error)
-                snprintf(wifi_setup.status,sizeof wifi_setup.status,"Wi-Fi scan failed (%08lX). Tap Scan to retry.",(unsigned long)wifi_scan.error);
+            if(was_scanning && !wifi_scan.scanning) {
+                if(wifi_scan.error)
+                    snprintf(wifi_setup.status,sizeof wifi_setup.status,"Wi-Fi scan failed (%08lX). Tap Scan to retry.",(unsigned long)wifi_scan.error);
+                else if(wifi_setup.available) wifi_setup.status[0]=0;
+            }
             if(receive_status(now_ms())) touch_ready=false;
             poll_feed(now,configured && wifi && !wifi_setup.busy && !wifi_scan.scanning);
             bool touch_stop=false, touch_enable=false;
@@ -414,8 +414,7 @@ int main(int argc, char **argv) {
             safety_step(&safety,&input);
             if(touch_enable && !safety.enabled)
                 snprintf(message,sizeof message,"Enable blocked: check link, code and neutral controls.");
-            if(touch_enable && safety.enabled) snprintf(message,sizeof message,"Robot enable requested.");
-            if(touch_stop) snprintf(message,sizeof message,"Robot disabled from touch screen.");
+            if((touch_enable && safety.enabled) || touch_stop) message[0]=0;
             if (touch_stop || touch_enable || now >= next_send) {
                 transmit(&controls, now_ms(), false); next_send = now_ms() + DS_PERIOD_MS;
             }

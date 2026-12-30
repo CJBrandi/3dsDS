@@ -66,7 +66,7 @@ Tags must use `vMAJOR.MINOR.PATCH`, optionally with a prerelease suffix. CIA ver
 
 Packaging passes the complete encoded title version with makerom `-ver` and verifies it in the TMD. Makerom 0.19.0 has a [version-macro/index collision](https://github.com/3DSGuy/Project_CTR/blob/makerom-v0.19.0/makerom/src/user_settings.c) that loses the title's minor version with both split and full-version options; 0.18.4 passes the embedded-version check. Changes to the Makefile also invalidate the CIA target; command-line version overrides still require forcing CIA regeneration when reusing an existing build tree. The unpublished v0.3.2 release workflow was cancelled after the version check discovered the issue; its tag is retained and v0.3.3 is the next release.
 
-The GUI uses nonblocking GPU frame acquisition to avoid waiting on graphics in the network loop. Run `make preview` for host-rendered SVG layouts. The preview includes Wi-Fi setup and measured centering; physical console font rendering and Wi-Fi profile changes still require hardware validation.
+The GUI uses nonblocking GPU frame acquisition to avoid waiting on graphics in the network loop. Run `make preview` for host-rendered SVG layouts. Run `python3 tools/render_previews.py` with Pillow, DejaVu Sans and `rsvg-convert` to regenerate the PNG sheets, including offline, enabled and E-stop layouts. Host renders approximate the 3DS system font. Native font weight, touch response and Wi-Fi profile changes still require hardware validation.
 
 ## Universal-DB readiness
 

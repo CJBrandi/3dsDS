@@ -4,15 +4,6 @@
 static uint16_t le16(const uint8_t *p) { return p[0]|((uint16_t)p[1]<<8); }
 static uint32_t le32(const uint8_t *p) { return le16(p)|((uint32_t)le16(p+2)<<16); }
 bool wifi_security_supported(WifiSecurity s) { return s==WIFI_OPEN || s==WIFI_WPA2; }
-const char *wifi_security_name(WifiSecurity s) {
-    switch(s) {
-        case WIFI_OPEN:return "Open";
-        case WIFI_WPA2:return "WPA2 Personal (AES)";
-        case WIFI_WPA3:return "WPA3 only (unsupported)";
-        case WIFI_ENTERPRISE:return "Enterprise (unsupported)";
-        default:return "Unsupported security";
-    }
-}
 /* RSN suites use IEEE OUI 00:0f:ac. Never infer Open from a bad RSN. */
 static WifiSecurity rsn_security(const uint8_t *p,size_t n) {
     if(n<8 || le16(p)!=1) return WIFI_UNSUPPORTED;

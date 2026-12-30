@@ -30,9 +30,14 @@ typedef struct {
 /* Backend coordinates are native screen pixels, colors are 0xRRGGBB. */
 void paint_begin(int screen);
 void paint_box(float x, float y, float w, float h, uint32_t color);
-void paint_text(float x, float y, float size, uint32_t color, const char *text);
-void paint_text_centered(float cx,float cy,float size,uint32_t color,const char *text);
-void paint_feed_line(float x,float y,float width,float size,uint32_t color,const char *text);
+void paint_round(float x,float y,float w,float h,float radius,uint32_t color);
+void paint_circle(float x, float y, float radius, uint32_t color);
+void paint_line(float x1,float y1,float x2,float y2,float thickness,uint32_t color);
+/* Text anchors are vertically centered. Width limits shrink only the X axis. */
+void paint_label(float x,float cy,float width,float size,uint32_t color,const char *text,bool bold,bool center);
+static inline void paint_text_centered(float cx,float cy,float size,uint32_t color,const char *text) {
+    paint_label(cx,cy,0,size,color,text,true,true);
+}
 void paint_end(void);
 void ui_draw(const UiModel *m, UiPage page, UiPopup popup);
 UiAction ui_touch(UiPage page, UiPopup popup, int x, int y, bool enabled);

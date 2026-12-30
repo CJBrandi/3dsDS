@@ -54,6 +54,7 @@ static void reset(void) {
     status_result=ssid_result=connect_result=0;close_hang=false;
     memset(stage_key,0xff,32);memset(stage_pass,0xff,64);
     wifi_setup_init();
+    assert(!wifi_setup.status[0]);
     assert(wifi_setup_select("IEEE",WIFI_WPA2));strcpy(wifi_setup.password,"password");
 }
 static void settings(void) {
@@ -73,7 +74,7 @@ int main(void) {
     const unsigned char expected[32]={0xf4,0x2c,0x6f,0xc5,0x2d,0xf0,0xeb,0xef,0x9e,0xbb,0x4b,0x90,0xb3,0x8a,0x5f,0x90,0x2e,0x83,0xfe,0x1b,0x13,0x5a,0x70,0xe2,0x3a,0xed,0x76,0x2e,0x97,0x10,0xa1,0x2e};
     assert(!memcmp(stage_key,expected,32));
     assert(wifi_setup.password_saved && !strcmp(wifi_setup.password,"password"));
-    wifi_setup_poll(110);assert(!wifi_setup.busy && !wifi_setup.error);
+    wifi_setup_poll(110);assert(!wifi_setup.busy && !wifi_setup.error && !wifi_setup.status[0]);
     assert(wifi_setup_connect(120)); /* Reconnect saved profile, no password required. */
     wifi_setup_poll(125);wifi_setup_poll(130);
     assert(!wifi_setup.busy && flushes==1 && connects==2);

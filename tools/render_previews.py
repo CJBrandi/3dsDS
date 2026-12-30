@@ -18,7 +18,14 @@ def fix_centered_text(path):
         size=float(text.attrib["font-size"])
         # Use the actual label's ink bounds relative to its baseline. librsvg
         # does not implement the dominant-baseline attribute used previously.
-        font=ImageFont.truetype(font_path,round(size))
+        face=font_path.replace(".ttf","-Bold.ttf") if text.get("font-weight")=="bold" else font_path
+        font=ImageFont.truetype(face,round(size))
+        width=float(text.attrib.pop("data-width"))
+        actual=font.getlength(text.text or "")
+        if 0 < width < actual:
+            x=text.get("x")
+            text.set("transform",f"translate({x} 0) scale({width/actual} 1)")
+            text.set("x","0")
         _,top,_,bottom=font.getbbox(text.text or "",anchor="ls")
         cy=float(text.attrib.pop("data-center-y"))
         text.set("y",str(cy-(top+bottom)/2))
@@ -29,6 +36,10 @@ for path in (root/"docs/top.svg",root/"docs/bottom.svg"):
 scenes = [("drive", 0, None), ("inputs", 1, None), ("wifi", 2, None), ("feed", 3, None),
           ("enabled", 0, "enabled"), ("alliance-open", 0, "alliance"),
           ("networks-open", 2, "networks"), ("password-show", 2, "show"), ("wifi-missing",2,"missing")]
+# Include both good and degraded states from the same layout code.
+states = [("blue", 0), ("enabled", 0), ("offline", 0), ("estop", 0),
+          ("long", 2), ("busy", 2), ("scan-timeout", 2), ("wifi-off", 0)]
+scenes.extend((name, page, name) for name, page in states if name != "enabled")
 for name, page, popup in scenes:
     build = root / "build/previews" / name
     build.mkdir(parents=True, exist_ok=True)
@@ -36,8 +47,18 @@ for name, page, popup in scenes:
     if popup:
         args.append(popup)
     subprocess.run(args, check=True)
+    fix_centered_text(build / "top.svg")
     fix_centered_text(build / "bottom.svg")
-    subprocess.run(["rsvg-convert", str(build / "bottom.svg"), "-o", str(out / (name + ".png"))], check=True)
+    for screen in ("top", "bottom"):
+        target=build / f"{screen}.png"
+        if screen=="bottom" and (name=="enabled" or (name,page) not in states):
+            target=out / (name + ".png")
+        subprocess.run(["rsvg-convert", build / f"{screen}.svg", "-o", target], check=True)
+status_sheet=Image.new("RGB", (824,504), "#050a10")
+for i, (name, _) in enumerate(states[:4]):
+    status_sheet.paste(Image.open(root / "build/previews" / name / "top.png"),
+                       (8+(i%2)*408,8+(i//2)*248))
+status_sheet.save(out / "status-states.png")
 subprocess.run(["rsvg-convert", str(root / "docs/top.svg"), "-o", str(out / "status.png")], check=True)
 font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 14)
 def sheet(filename, items):

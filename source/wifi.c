@@ -57,8 +57,7 @@ void wifi_setup_init(void) {
     wifi_setup.security=wifi_setup.saved_security=WIFI_UNSUPPORTED;
     wifi_setup_refresh_profiles();
     for(unsigned i=0;i<3;i++) if(!wifi_setup.profiles[i][0]) { wifi_setup.slot=i; break; }
-    snprintf(wifi_setup.status,sizeof wifi_setup.status,wifi_setup.available ?
-        "Scan and select a network to join.":"Wi-Fi setup requires ac:i access (CIA build).");
+    if(!wifi_setup.available) snprintf(wifi_setup.status,sizeof wifi_setup.status,"Wi-Fi setup requires ac:i access (CIA build).");
 }
 bool wifi_setup_select(const char *ssid,WifiSecurity security) {
     if(wifi_setup.busy || !ssid || !ssid[0] || strlen(ssid)>32 ||
@@ -70,6 +69,7 @@ bool wifi_setup_select(const char *ssid,WifiSecurity security) {
             wifi_setup.saved_security==security;
     }
     memmove(wifi_setup.ssid,ssid,strlen(ssid)+1); wifi_setup.security=security;
+    if(wifi_setup.available) wifi_setup.status[0]=0;
     return true;
 }
 static int hex(char c) { return c<='9' ? c-'0':(c|32)-'a'+10; }
@@ -170,7 +170,7 @@ void wifi_setup_poll(uint64_t now) {
     if(R_FAILED(svcWaitSynchronization(event,0))) return;
     Result r=command_process(phase==PHASE_CLOSE ? 0x09:0x05,false);
     if(phase==PHASE_CLOSE) {
-        if(cancel_after_close) { finish("Connection cancelled.",r); return; }
+        if(cancel_after_close) { finish(R_FAILED(r) ? "Could not close Wi-Fi":"",r); return; }
         if(R_SUCCEEDED(r)) r=start_connect(now);
         if(R_FAILED(r)) finish("Could not switch Wi-Fi",r);
         return;
@@ -179,7 +179,7 @@ void wifi_setup_poll(uint64_t now) {
     if(R_SUCCEEDED(r)) r=ACU_GetWifiStatus(&connected);
     if(R_SUCCEEDED(r)) r=ACU_GetSSID(ssid);
     ssid[32]=0;
-    if(R_SUCCEEDED(r) && connected && !strcmp(ssid,wifi_setup.ssid)) finish("Wi-Fi connected. Waiting for robot.",0);
+    if(R_SUCCEEDED(r) && connected && !strcmp(ssid,wifi_setup.ssid)) finish("",0);
     else finish("Connection failed; check network/password",R_FAILED(r) ? r:-1);
 }
 void wifi_setup_cancel(void) {
@@ -190,10 +190,10 @@ void wifi_setup_cancel(void) {
         return;
     }
     if(phase==PHASE_CONNECT) command_process(0x07,false);
-    finish("Connection cancelled.",0);
+    finish("",0);
 }
 void wifi_setup_exit(void) {
     wifi_setup_cancel();
-    if(phase==PHASE_CLOSE) finish("Connection cancelled.",0);
+    if(phase==PHASE_CLOSE) finish("",0);
     wifi_wipe(wifi_setup.password,sizeof wifi_setup.password);
 }
