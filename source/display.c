@@ -41,7 +41,7 @@ void paint_line(float x1,float y1,float x2,float y2,float thickness,uint32_t rgb
     if(frame) C2D_DrawLine(x1,y1,color(rgb),x2,y2,color(rgb),thickness,0);
 }
 void paint_label(float x,float cy,float width,float size,uint32_t rgb,const char *value,bool bold,bool center) {
-    if(!frame || !*value) return;
+    if(!frame || !value || !*value) return;
     C2D_Text text;
     C2D_TextParse(&text,text_buffer,value);
     float w,scale=size/30.0f;

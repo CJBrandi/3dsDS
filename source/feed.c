@@ -1,4 +1,5 @@
 #include "feed.h"
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 static unsigned u16(const uint8_t *p) { return (unsigned)p[0]*256+p[1]; }
@@ -26,8 +27,10 @@ static void frame(Feed *f) {
     const uint8_t *p=f->frame;
     size_t n=f->expected;
     if(!n) return; /* TCP keepalive. */
-    if(p[0]==12 && n>=7) append(f,p+7,n-7);
-    else if(p[0]==11 && n>=20) {
+    if(p[0]==12 && n>=7) {
+        append(f,p+7,n-7);
+        if(f->column) newline(f);
+    } else if(p[0]==11 && n>=20) {
         /* Validate all three length-prefixed fields before displaying any of them. */
         size_t start[3],length[3],at=14;
         for(unsigned i=0;i<3;i++) {
@@ -41,10 +44,13 @@ static void frame(Feed *f) {
         uint32_t code=(uint32_t)p[9]<<24 | (uint32_t)p[10]<<16 | (uint32_t)p[11]<<8 | p[12];
         snprintf(label,sizeof label,"%s %ld: ",p[13]&1 ? "ERROR":"WARNING",(long)(int32_t)code);
         feed_text(f,label);
+        bool wrote=false;
         for(unsigned i=0;i<3;i++) if(length[i]) {
             append(f,p+start[i],length[i]);
             if(f->column) newline(f);
+            wrote=true;
         }
+        if(!wrote && f->column) newline(f);
     }
 }
 void feed_receive(Feed *f,const uint8_t *p,size_t n) {

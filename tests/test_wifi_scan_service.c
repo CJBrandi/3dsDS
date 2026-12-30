@@ -36,9 +36,11 @@ int main(void) {
     assert(wifi_scan_recommended(1234,4)==0);
     wifi_scan.networks[0].security=WIFI_WPA3;assert(wifi_scan_recommended(1234,4)==-1);
     wifi_scan.networks[0].security=WIFI_WPA2;assert(wifi_scan_recommended(1234,30005)==-1);
-    assert(wifi_scan_start(6));wifi_scan_cancel();wifi_scan_poll(7);assert(!wifi_scan.valid && !wifi_scan.count);
-    complete=false;assert(wifi_scan_start(8));wifi_scan_poll(8+WIFI_SCAN_TIMEOUT_MS);
-    assert(wifi_scan.scanning && wifi_scan.error && !wifi_scan.valid);
+    assert(wifi_scan_start(6));wifi_scan_cancel();assert(wifi_scan.cancelled);
+    wifi_scan_poll(7);assert(!wifi_scan.valid && !wifi_scan.count && wifi_scan.cancelled);
+    complete=false;assert(wifi_scan_start(8));assert(!wifi_scan.cancelled);
+    wifi_scan_poll(8+WIFI_SCAN_TIMEOUT_MS);
+    assert(wifi_scan.scanning && wifi_scan.error && wifi_scan.cancelled && !wifi_scan.valid);
     assert(!wifi_scan_start(9+WIFI_SCAN_TIMEOUT_MS)); /* No second worker may overlap the timed-out call. */
     complete=true;wifi_scan_poll(10+WIFI_SCAN_TIMEOUT_MS);
     assert(!wifi_scan.scanning && !wifi_scan.valid && wifi_scan.error);

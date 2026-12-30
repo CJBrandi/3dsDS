@@ -43,6 +43,7 @@ Result ACU_GetWifiStatus(uint32_t *out);
 Result ACU_GetWifiStatus(u32 *out);
 #endif
 Result ACU_GetSSID(char *out);
+Result ACU_GetSSIDLength(u32 *out);
 #ifdef TEST_NATIVE_MAIN
 #include "native_main.h"
 #endif

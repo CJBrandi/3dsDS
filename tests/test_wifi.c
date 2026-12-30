@@ -10,8 +10,8 @@ static unsigned fail_command,flushes,connects,cancels,mask;
 static char stage_ssid[32],stage_pass[64],current_ssid[33];
 static unsigned char stage_key[32];
 static unsigned ssid_length,security;
-static Result status_result,ssid_result,connect_result;
-static bool close_hang;
+static Result status_result,ssid_result,ssid_len_result,connect_result;
+static bool close_hang,ssid_trailing_garbage;
 u32 *getThreadCommandBuffer(void) { return ipc; }
 Handle *acGetSessionHandle(void) { return &service; }
 Result svcSendSyncRequest(Handle h) {
@@ -47,11 +47,18 @@ Result ACU_ConnectAsync(const acuConfig *c,Handle e) {
     return 0;
 }
 Result ACU_GetWifiStatus(u32 *out) {*out=associated ? 2:0;return status_result;}
-Result ACU_GetSSID(char *out) {memcpy(out,current_ssid,32);return ssid_result;}
+Result ACU_GetSSIDLength(u32 *out) {*out=(u32)strlen(current_ssid);return ssid_len_result;}
+Result ACU_GetSSID(char *out) {
+    memcpy(out,current_ssid,32);
+    if(ssid_trailing_garbage && strlen(current_ssid)<32)
+        memset(out+strlen(current_ssid),'X',32-strlen(current_ssid));
+    return ssid_result;
+}
 static void reset(void) {
     wifi_setup_exit();
     associated=false;hang=false;fail_command=0;flushes=connects=cancels=0;
-    status_result=ssid_result=connect_result=0;close_hang=false;
+    status_result=ssid_result=ssid_len_result=connect_result=0;
+    close_hang=false;ssid_trailing_garbage=false;
     memset(stage_key,0xff,32);memset(stage_pass,0xff,64);
     wifi_setup_init();
     assert(!wifi_setup.status[0]);
@@ -95,6 +102,10 @@ int main(void) {
     assert(!wifi_setup.busy && wifi_setup.error); /* SSID alone cannot override service failure. */
     reset(); assert(wifi_setup_connect(0)); ssid_result=-10; wifi_setup_poll(1);
     assert(!wifi_setup.busy && wifi_setup.error);
+    reset(); assert(wifi_setup_connect(0)); ssid_len_result=-11; wifi_setup_poll(1);
+    assert(!wifi_setup.busy && wifi_setup.error);
+    reset(); ssid_trailing_garbage=true; assert(wifi_setup_connect(0)); wifi_setup_poll(1);
+    assert(!wifi_setup.busy && !wifi_setup.error); /* ACU_GetSSIDLength ignores trailing buffer garbage. */
     reset(); associated=true; close_hang=true;
     assert(wifi_setup_connect(0)); wifi_setup_cancel();
     assert(wifi_setup.busy && !wifi_setup_connect(1));

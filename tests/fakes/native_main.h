@@ -3,7 +3,7 @@
 #define SYSCLOCK_ARM11 268123480ULL
 typedef struct { int16_t dx,dy; } circlePosition;
 typedef struct { uint16_t px,py; } touchPosition;
-typedef enum { APTHOOK_ONSUSPEND, APTHOOK_ONSLEEP, APTHOOK_ONEXIT } APT_HookType;
+typedef enum { APTHOOK_ONSUSPEND, APTHOOK_ONRESTORE, APTHOOK_ONSLEEP, APTHOOK_ONWAKEUP, APTHOOK_ONEXIT } APT_HookType;
 typedef struct { int unused; } aptHookCookie;
 typedef struct { int unused; } SwkbdState;
 enum { GFX_TOP, GFX_BOTTOM, SWKBD_TYPE_NUMPAD, SWKBD_TYPE_NORMAL,

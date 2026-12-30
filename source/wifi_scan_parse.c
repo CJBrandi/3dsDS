@@ -8,7 +8,7 @@ bool wifi_security_supported(WifiSecurity s) { return s==WIFI_OPEN || s==WIFI_WP
 static WifiSecurity rsn_security(const uint8_t *p,size_t n) {
     if(n<8 || le16(p)!=1) return WIFI_UNSUPPORTED;
     const uint8_t oui[]={0,15,172};
-    if(memcmp(p+2,oui,3) || p[5]!=4) return WIFI_UNSUPPORTED;
+    bool group_aes=!memcmp(p+2,oui,3) && p[5]==4;
     size_t at=6;
     unsigned pairs=le16(p+at); at+=2;
     if(pairs>(n-at)/4) return WIFI_UNSUPPORTED;
@@ -34,18 +34,17 @@ static WifiSecurity rsn_security(const uint8_t *p,size_t n) {
     }
     /* Only the optional four-byte group management cipher may remain. */
     if(n-at && n-at!=4) return WIFI_UNSUPPORTED;
-    if(aes && psk && !pmf_required) return WIFI_WPA2;
+    if(group_aes && aes && psk && !pmf_required) return WIFI_WPA2;
     if(sae && !psk) return WIFI_WPA3;
     if(enterprise && !psk) return WIFI_ENTERPRISE;
     return WIFI_UNSUPPORTED;
 }
-static bool beacon(const uint8_t *p,size_t n,const uint8_t *mac,WifiNetwork *out) {
-    if(n<36 || (p[0]!=0x80 && p[0]!=0x50) || memcmp(p+16,mac,6)) return false;
-    size_t start=24;
-    unsigned capabilities=le16(p+start+10);
+static bool beacon_body(const uint8_t *p,size_t n,WifiNetwork *out) {
+    if(n<12) return false;
+    unsigned capabilities=le16(p+10);
     if(!(capabilities&1) || (capabilities&2)) return false; /* Infrastructure only. */
     bool privacy=(capabilities&0x10)!=0;
-    size_t at=start+12;
+    size_t at=12;
     bool ssid=false,rsn=false,wpa=false;
     out->security=privacy ? WIFI_UNSUPPORTED:WIFI_OPEN;
     while(at<n) {
@@ -66,6 +65,14 @@ static bool beacon(const uint8_t *p,size_t n,const uint8_t *mac,WifiNetwork *out
     if(rsn && !privacy) out->security=WIFI_UNSUPPORTED;
     return ssid;
 }
+static bool beacon(const uint8_t *p,size_t n,const uint8_t *mac,WifiNetwork *out) {
+    /* Accept both full 802.11 management frames (24-byte MAC header + body)
+     * and NWM BeaconDataReply bodies (12-byte fixed fields directly at +0x1C,
+     * matching libctru's udsScanBeacons). */
+    if(n>=36 && (p[0]==0x80 || p[0]==0x50) && !memcmp(p+16,mac,6))
+        return beacon_body(p+24,n-24,out);
+    return beacon_body(p,n,out);
+}
 bool wifi_parse_beacons(const uint8_t *p,size_t n,WifiNetwork *out,size_t cap,size_t *count) {
     *count=0;
     if(!p || n<12 || !out) return false;
@@ -79,7 +86,16 @@ bool wifi_parse_beacons(const uint8_t *p,size_t n,WifiNetwork *out,size_t cap,si
         if(net.channel>=1 && net.channel<=14 && beacon(p+at+offset,size-offset,net.bssid,&net)) {
             bool duplicate=false;
             for(size_t j=0;j<*count;j++) if(!strcmp(out[j].ssid,net.ssid) && out[j].security==net.security) duplicate=true;
-            if(!duplicate && *count<cap) out[(*count)++]=net;
+            if(!duplicate) {
+                if(*count<cap) out[(*count)++]=net;
+                else if(wifi_security_supported(net.security)) {
+                    /* Prefer usable networks over unsupported ones in crowded venues. */
+                    for(size_t j=*count;j>0;j--) if(!wifi_security_supported(out[j-1].security)) {
+                        out[j-1]=net;
+                        break;
+                    }
+                }
+            }
         }
         at+=size;
     }

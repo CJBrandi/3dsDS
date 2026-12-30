@@ -7,7 +7,35 @@
 
 WifiSetup wifi_setup;
 WifiScan wifi_scan;
-uint64_t svcGetSystemTick(void) { return 0; }
+static uint64_t fake_now_ms;
+static unsigned fake_connects,fake_scan_cancels;
+static const char *fake_kb_input;
+static bool fake_kb_sleep;
+uint64_t svcGetSystemTick(void) { return fake_now_ms * (SYSCLOCK_ARM11 / 1000); }
+void hidScanInput(void) {}
+void swkbdInit(SwkbdState *s,int type,int buttons,int length) {(void)s;(void)type;(void)buttons;(void)length;}
+void swkbdSetHintText(SwkbdState *s,const char *text) {(void)s;(void)text;}
+void swkbdSetInitialText(SwkbdState *s,const char *text) {(void)s;(void)text;}
+void swkbdSetFeatures(SwkbdState *s,unsigned features) {(void)s;(void)features;}
+void swkbdSetPasswordMode(SwkbdState *s,int mode) {(void)s;(void)mode;}
+int swkbdInputText(SwkbdState *s,char *out,size_t capacity) {
+    (void)s;
+    /* Mirror libctru's aptLaunchLibraryApplet, which invokes APT suspend/restore hooks. */
+    lifecycle(APTHOOK_ONSUSPEND,NULL);
+    if(fake_kb_sleep) lifecycle(APTHOOK_ONSLEEP,NULL);
+    lifecycle(APTHOOK_ONRESTORE,NULL);
+    if(!fake_kb_input) return 0;
+    snprintf(out,capacity,"%s",fake_kb_input);
+    return SWKBD_BUTTON_RIGHT;
+}
+bool wifi_setup_select(const char *ssid,WifiSecurity security) {
+    snprintf(wifi_setup.ssid,sizeof wifi_setup.ssid,"%s",ssid);
+    wifi_setup.security=security; wifi_setup.password_saved=false;
+    wifi_setup.password[0]=0; return true;
+}
+bool wifi_setup_connect(uint64_t now) {(void)now; fake_connects++; return true;}
+void wifi_setup_cancel(void) { wifi_setup.busy=false; }
+void wifi_scan_cancel(void) { fake_scan_cancels++; wifi_scan.cancelled=true; wifi_scan.valid=false; wifi_scan.count=0; }
 
 static int rio;
 static struct sockaddr_in local;
@@ -82,5 +110,35 @@ int main(void) {
     robot_addr.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
     reply(0,0,0x20);assert(!receive_status(103) && link_state.have_reply);
     teardown();
-    puts("PASS: native UDP sends, fault/recovery bursts, initialization, stale-send guard, oversized datagrams and source filtering");
+
+    /* Software keyboard suspend/restore must keep scan results intact so WPA2 join works. */
+    memset(&wifi_setup,0,sizeof wifi_setup); memset(&wifi_scan,0,sizeof wifi_scan);
+    fake_now_ms=1000; fake_connects=0; fake_scan_cancels=0; fake_kb_sleep=false;
+    strcpy(wifi_scan.networks[0].ssid,"FRC-1234"); wifi_scan.networks[0].security=WIFI_WPA2;
+    strcpy(wifi_scan.networks[1].ssid,"WPA3-Net"); wifi_scan.networks[1].security=WIFI_WPA3;
+    wifi_scan.count=2; wifi_scan.valid=true; wifi_scan.scanned_at=900;
+    safety.enabled=true; fake_kb_input="robotpass"; popup=POPUP_NETWORKS;
+    assert(select_network(0));
+    assert(popup==POPUP_NONE && !safety.enabled && wifi_scan.valid && wifi_scan.count==2);
+    assert(fake_scan_cancels==0 && !strcmp(wifi_setup.password,"robotpass"));
+    assert(__atomic_exchange_n(&lifecycle_event,0,__ATOMIC_ACQ_REL)==1);
+    join_network();
+    assert(fake_connects==1);
+    /* Over-long UTF-8 password reports status instead of failing silently. */
+    static const char long_pass[70]="12345678901234567890123456789012345678901234567890123456789012345";
+    fake_kb_input=long_pass; wifi_setup.status[0]=0; show_password=true;
+    assert(!edit_password() && show_password && wifi_setup.status[0]!=0);
+    /* Lid sleep during keyboard and real HOME suspend outside keyboard still cancel scan and hide password. */
+    fake_kb_input="robotpass"; fake_kb_sleep=true;
+    assert(edit_password() && !wifi_scan.valid && !show_password && fake_scan_cancels==1);
+    wifi_scan.valid=true; wifi_scan.count=2; show_password=true;
+    lifecycle(APTHOOK_ONSUSPEND,NULL);
+    assert(!wifi_scan.valid && !wifi_scan.count && !show_password && fake_scan_cancels==2);
+    /* Unsupported network and expired scan close popup and report status. */
+    wifi_scan.valid=true; wifi_scan.count=2; wifi_scan.scanned_at=900; popup=POPUP_NETWORKS;
+    assert(!select_network(1) && popup==POPUP_NONE && wifi_setup.status[0]!=0);
+    fake_now_ms=900+WIFI_SCAN_FRESH_MS+1; popup=POPUP_NETWORKS; wifi_setup.status[0]=0;
+    assert(!select_network(0) && popup==POPUP_NONE && wifi_setup.status[0]!=0);
+
+    puts("PASS: native UDP sends, fault/recovery bursts, initialization, stale-send guard, oversized datagrams, source filtering and keyboard/Wi-Fi lifecycle");
 }

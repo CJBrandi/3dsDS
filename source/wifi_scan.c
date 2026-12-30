@@ -35,7 +35,7 @@ static void scan_worker(void *arg) {
 bool wifi_scan_start(uint64_t now) {
     if(worker) return false;
     scan_started=now;
-    wifi_scan.valid=false;wifi_scan.count=0;wifi_scan.error=0;
+    wifi_scan.valid=false;wifi_scan.cancelled=false;wifi_scan.count=0;wifi_scan.error=0;
     memset(raw,0,sizeof raw);__atomic_store_n(&discard,0,__ATOMIC_RELEASE);
     worker=threadCreate(scan_worker,NULL,0x8000,0x31,-2,false);
     wifi_scan.scanning=worker!=NULL;
@@ -64,6 +64,7 @@ void wifi_scan_poll(uint64_t now) {
 }
 void wifi_scan_cancel(void) {
     __atomic_store_n(&discard,1,__ATOMIC_RELEASE);
+    wifi_scan.cancelled=true;
     wifi_scan.valid=false;wifi_scan.count=0;
 }
 void wifi_scan_exit(void) {

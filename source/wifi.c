@@ -175,11 +175,12 @@ void wifi_setup_poll(uint64_t now) {
         if(R_FAILED(r)) finish("Could not switch Wi-Fi",r);
         return;
     }
-    char ssid[33]={0}; u32 connected=0;
+    char ssid[33]={0}; u32 connected=0,ssid_len=0;
     if(R_SUCCEEDED(r)) r=ACU_GetWifiStatus(&connected);
+    if(R_SUCCEEDED(r)) r=ACU_GetSSIDLength(&ssid_len);
     if(R_SUCCEEDED(r)) r=ACU_GetSSID(ssid);
-    ssid[32]=0;
-    if(R_SUCCEEDED(r) && connected && !strcmp(ssid,wifi_setup.ssid)) finish("",0);
+    if(R_SUCCEEDED(r) && connected && ssid_len<=32 &&
+       ssid_len==strlen(wifi_setup.ssid) && !memcmp(ssid,wifi_setup.ssid,ssid_len)) finish("",0);
     else finish("Connection failed; check network/password",R_FAILED(r) ? r:-1);
 }
 void wifi_setup_cancel(void) {

@@ -82,10 +82,14 @@ static uint8_t alliance;
 static unsigned team_number;
 static char target[16];
 static char message[80];
-static bool configured;
+static bool configured, in_swkbd;
 static uint32_t lifecycle_event;
 
 static uint64_t now_ms(void) { return svcGetSystemTick() / (SYSCLOCK_ARM11 / 1000); }
+static bool scan_fresh(uint64_t now) {
+    return wifi_scan.valid && now >= wifi_scan.scanned_at &&
+           now - wifi_scan.scanned_at <= WIFI_SCAN_FRESH_MS;
+}
 static bool timing_fault(uint64_t now,uint64_t previous) {
     bool event=__atomic_exchange_n(&lifecycle_event,0,__ATOMIC_ACQ_REL)!=0;
     if(!event && now>=previous && now-previous<=100) return false;
@@ -95,11 +99,16 @@ static bool timing_fault(uint64_t now,uint64_t previous) {
 static bool transmit(const Controls *controls, uint64_t now, bool force_disabled);
 static void lifecycle(APT_HookType hook, void *unused) {
     (void)unused;
-    /* libctru invokes these hooks synchronously before entering HOME/sleep. */
+    /* libctru invokes these hooks synchronously before entering HOME/sleep
+     * and also when launching a library applet such as the software keyboard. */
     safety_disable(&safety);
-    close_feed();
-    if(wifi_setup.busy) wifi_setup_cancel();
-    wifi_scan_cancel(); show_password=false;
+    bool keyboard_applet = in_swkbd && (hook == APTHOOK_ONSUSPEND || hook == APTHOOK_ONRESTORE);
+    if (!keyboard_applet) {
+        close_feed();
+        if (wifi_setup.busy) wifi_setup_cancel();
+        wifi_scan_cancel();
+        show_password = false;
+    }
     if(hook==APTHOOK_ONSUSPEND || hook==APTHOOK_ONSLEEP || hook==APTHOOK_ONEXIT) {
         Controls empty={{0},0,-1};
         transmit(&empty,now_ms(),true);
@@ -227,7 +236,10 @@ static void edit_team(void) {
     swkbdSetHintText(&kb,"FRC team number (1-25599)");
     char text[16]={0};
     if(configured) { snprintf(text,sizeof text,"%u",team_number); swkbdSetInitialText(&kb,text); }
-    if(swkbdInputText(&kb,text,sizeof text)==SWKBD_BUTTON_RIGHT) {
+    in_swkbd=true;
+    int button=swkbdInputText(&kb,text,sizeof text);
+    in_swkbd=false;
+    if(button==SWKBD_BUTTON_RIGHT) {
         char *end; unsigned long team=strtoul(text,&end,10);
         if(text[0] && !*end && team>=1 && team<=25599 && set_team((unsigned)team)) {
             message[0]=0; save_config();
@@ -248,21 +260,41 @@ static bool edit_password(void) {
     swkbdSetPasswordMode(&kb,show_password ? SWKBD_PASSWORD_NONE:SWKBD_PASSWORD_HIDE);
     if(wifi_setup.password[0]) swkbdSetInitialText(&kb,wifi_setup.password);
     char value[257]={0};
-    bool ok=swkbdInputText(&kb,value,sizeof value)==SWKBD_BUTTON_RIGHT;
-    if(ok && strlen(value)<=64) {
-        wifi_wipe(wifi_setup.password,sizeof wifi_setup.password);
-        memcpy(wifi_setup.password,value,strlen(value)+1);
-        wifi_setup.password_saved=false;
-    } else ok=false;
+    in_swkbd=true;
+    bool submitted=swkbdInputText(&kb,value,sizeof value)==SWKBD_BUTTON_RIGHT;
+    in_swkbd=false;
+    bool ok=false;
+    if(submitted) {
+        if(strlen(value)<=64) {
+            wifi_wipe(wifi_setup.password,sizeof wifi_setup.password);
+            memcpy(wifi_setup.password,value,strlen(value)+1);
+            wifi_setup.password_saved=false;
+            ok=true;
+        } else {
+            snprintf(wifi_setup.status,sizeof wifi_setup.status,"WPA2 needs 8-63 ASCII characters or 64 hex digits.");
+        }
+    }
     wifi_wipe(value,sizeof value);
     memset(&link_state,0,sizeof link_state); hidScanInput();
     return ok;
 }
+static void start_wifi_scan(uint64_t now) {
+    safety_disable(&safety);
+    network_page=0;
+    if(!wifi_scan_start(now))
+        snprintf(wifi_setup.status,sizeof wifi_setup.status,"Wi-Fi scan failed (%08lX). Tap Scan to retry.",(unsigned long)wifi_scan.error);
+}
 static bool select_network(unsigned index) {
-    if(wifi_setup.busy || wifi_scan.scanning || !wifi_scan.valid ||
-       now_ms()-wifi_scan.scanned_at>WIFI_SCAN_FRESH_MS || index>=wifi_scan.count) return false;
+    if(wifi_setup.busy || wifi_scan.scanning) return false;
+    if(!scan_fresh(now_ms())) {
+        popup=POPUP_NONE;
+        snprintf(wifi_setup.status,sizeof wifi_setup.status,"Scan expired. Tap Scan to refresh.");
+        return false;
+    }
+    if(index>=wifi_scan.count) return false;
     WifiNetwork *n=&wifi_scan.networks[index];
     if(!wifi_security_supported(n->security)) {
+        popup=POPUP_NONE;
         snprintf(wifi_setup.status,sizeof wifi_setup.status,"Unsupported network.");
         return false;
     }
@@ -273,7 +305,7 @@ static bool select_network(unsigned index) {
 static void join_network(void) {
     if(wifi_setup.busy || wifi_scan.scanning) return;
     bool found=false;
-    if(wifi_scan.valid && now_ms()-wifi_scan.scanned_at<=WIFI_SCAN_FRESH_MS)
+    if(scan_fresh(now_ms()))
         for(unsigned i=0;i<wifi_scan.count;i++)
             if(!strcmp(wifi_scan.networks[i].ssid,wifi_setup.ssid) &&
                wifi_scan.networks[i].security==wifi_setup.security && wifi_security_supported(wifi_setup.security)) found=true;
@@ -287,7 +319,10 @@ static void join_network(void) {
 }
 static void draw(const Controls *c, uint64_t now, uint32_t wifi) {
     bool connected=link_connected(&link_state,now);
+    bool fresh=scan_fresh(now);
     int recommended=wifi_scan_recommended(team_number,now);
+    const char *scan_status=wifi_scan.error ? "Wi-Fi scan timed out. Waiting for system." :
+        wifi_scan.cancelled ? "Cancelling scan; waiting for system...":"";
     UiModel model={
         .connected=connected, .wifi=wifi!=0, .code=link_state.robot.code,
         .enabled=safety.enabled, .rio_enabled=link_state.robot.enabled,
@@ -298,9 +333,8 @@ static void draw(const Controls *c, uint64_t now, uint32_t wifi) {
         .feed=&feed, .alliance=alliance, .team=team_number, .controls=*c, .target=target, .message=message,
         .wifi_ssid=wifi_setup.ssid, .wifi_suggestion=recommended>=0 ? wifi_scan.networks[recommended].ssid:NULL,
         .wifi_password=wifi_setup.password, .wifi_show_password=show_password,
-        .networks=wifi_scan.networks, .network_count=wifi_scan.count, .network_page=network_page,
-        .wifi_scanning=wifi_scan.scanning, .wifi_status=wifi_scan.scanning ?
-            wifi_scan.error ? "Wi-Fi scan timed out. Waiting for system.":"":wifi_setup.status,
+        .networks=wifi_scan.networks, .network_count=fresh ? wifi_scan.count:0, .network_page=fresh ? network_page:0,
+        .wifi_scanning=wifi_scan.scanning, .wifi_status=wifi_scan.scanning ? scan_status:wifi_setup.status,
         .wifi_busy=wifi_setup.busy || wifi_scan.scanning, .wifi_password_set=wifi_setup.password_saved || wifi_setup.password[0],
         .wifi_security=wifi_setup.security, .wifi_available=wifi_setup.available
     };
@@ -318,9 +352,12 @@ int main(int argc, char **argv) {
     }
     void *buffer = memalign(0x1000, 0x100000);
     Result result = buffer ? socInit(buffer, 0x100000) : -1;
+    Result ac_result = -1;
     bool soc_ready = R_SUCCEEDED(result), ac_ready = false;
+    int exit_code = 0;
     if (soc_ready) {
-        ac_ready = R_SUCCEEDED(acInit());
+        ac_result = acInit();
+        ac_ready = R_SUCCEEDED(ac_result);
         sock = socket(AF_INET, SOCK_DGRAM, 0);
         struct sockaddr_in local = {0};
         local.sin_family = AF_INET; local.sin_port = htons(DS_STATUS_PORT); local.sin_addr.s_addr = INADDR_ANY;
@@ -328,7 +365,10 @@ int main(int argc, char **argv) {
             fcntl(sock, F_SETFL, O_NONBLOCK) != 0)) { close(sock); sock = -1; }
     }
     if (sock < 0 || !ac_ready) {
-        display_exit(); consoleInit(GFX_TOP,NULL); printf("Network initialization failed.\nSOC: %08lX errno: %d\nPress START to exit.\n", (unsigned long)result, errno);
+        exit_code = 1;
+        display_exit(); consoleInit(GFX_TOP,NULL);
+        printf("Network initialization failed.\nSOC: %08lX AC: %08lX errno: %d\nPress START to exit.\n",
+               (unsigned long)result, (unsigned long)ac_result, errno);
         while (aptMainLoop()) { hidScanInput(); if (hidKeysDown() & KEY_START) break; gspWaitForVBlank(); }
     } else {
         wifi_setup_init();
@@ -357,8 +397,12 @@ int main(int argc, char **argv) {
             bool was_scanning=wifi_scan.scanning;
             wifi_scan_poll(now);
             if(was_scanning && !wifi_scan.scanning) {
-                if(wifi_scan.error)
+                if(wifi_scan.error==(uint32_t)-3)
+                    snprintf(wifi_setup.status,sizeof wifi_setup.status,"Wi-Fi scan timed out. Tap Scan to retry.");
+                else if(wifi_scan.error)
                     snprintf(wifi_setup.status,sizeof wifi_setup.status,"Wi-Fi scan failed (%08lX). Tap Scan to retry.",(unsigned long)wifi_scan.error);
+                else if(wifi_scan.cancelled)
+                    snprintf(wifi_setup.status,sizeof wifi_setup.status,"Wi-Fi scan cancelled.");
                 else if(wifi_setup.available) wifi_setup.status[0]=0;
             }
             if(receive_status(now_ms())) touch_ready=false;
@@ -371,23 +415,21 @@ int main(int argc, char **argv) {
                 UiAction action=ui_touch(page,popup,pos.px,pos.py,safety.enabled);
                 if (action>=UI_TAB_DRIVE && action<=UI_TAB_FEED) {
                     page=action-UI_TAB_DRIVE; show_password=false;
-                    if(page==PAGE_WIFI && !wifi_setup.busy && !wifi_scan.scanning) {
-                        safety_disable(&safety); wifi_scan_start(now_ms()); network_page=0;
-                    }
+                    if(page==PAGE_WIFI && !wifi_setup.busy && !wifi_scan.scanning) start_wifi_scan(now_ms());
                 }
                 else if (action==UI_DISABLE) {
                     safety_disable(&safety);
                     touch_stop=true;
                 } else if (action==UI_ENABLE) touch_enable=true;
-                else if(action==UI_WIFI_NETWORKS && !wifi_setup.busy) { popup=POPUP_NETWORKS; network_page=0; }
-                else if(action==UI_WIFI_SCAN && !wifi_setup.busy && !wifi_scan.scanning) {
-                    safety_disable(&safety); wifi_scan_start(now_ms()); network_page=0;
-                } else if(action==UI_NETWORK_PREV && network_page) network_page--;
-                else if(action==UI_NETWORK_NEXT && (network_page+1)*5<wifi_scan.count) network_page++;
+                else if(action==UI_WIFI_NETWORKS && !wifi_setup.busy && !wifi_scan.scanning) { popup=POPUP_NETWORKS; network_page=0; }
+                else if(action==UI_WIFI_SCAN && !wifi_setup.busy && !wifi_scan.scanning) start_wifi_scan(now_ms());
+                else if(action==UI_NETWORK_PREV && network_page) network_page--;
+                else if(action==UI_NETWORK_NEXT && scan_fresh(now_ms()) && (network_page+1)*5<wifi_scan.count) network_page++;
                 else if(action>=UI_NETWORK0 && action<=UI_NETWORK4) select_network(network_page*5+action-UI_NETWORK0);
                 else if(action==UI_WIFI_PASSWORD) edit_password();
-                else if(action==UI_WIFI_SHOW && !wifi_setup.busy && !wifi_scan.scanning) show_password=!show_password;
-                else if(action==UI_WIFI_SUGGEST && !wifi_setup.busy) {
+                else if(action==UI_WIFI_SHOW && !wifi_setup.busy && !wifi_scan.scanning &&
+                        wifi_setup.ssid[0] && wifi_setup.security==WIFI_WPA2) show_password=!show_password;
+                else if(action==UI_WIFI_SUGGEST && !wifi_setup.busy && !wifi_scan.scanning) {
                     int index=wifi_scan_recommended(team_number,now_ms());
                     if(index>=0 && select_network(index)) join_network();
                 } else if(action==UI_WIFI_CONNECT) {
@@ -406,6 +448,7 @@ int main(int argc, char **argv) {
             if(timing_fault(now,previous)) {
                 touch_ready=false; touch_enable=false;
             }
+            previous=now;
             SafetyInput input={
                 .connected=configured && wifi && !wifi_setup.busy && !wifi_scan.scanning && link_connected(&link_state,now),
                 .code=link_state.robot.code, .robot_estop=link_state.robot.estop,
@@ -431,5 +474,5 @@ int main(int argc, char **argv) {
     if (ac_ready) { wifi_scan_exit(); wifi_setup_exit(); acExit(); }
     if (soc_ready) socExit();
     free(buffer); display_exit(); gfxExit();
-    return 0;
+    return exit_code;
 }

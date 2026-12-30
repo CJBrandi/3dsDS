@@ -1,7 +1,7 @@
 #ifndef N3DS_WIFI_SCAN_H
 #define N3DS_WIFI_SCAN_H
 #include "wifi_settings.h"
-#define WIFI_MAX_NETWORKS 24
+#define WIFI_MAX_NETWORKS 64
 #define WIFI_SCAN_FRESH_MS 30000
 #define WIFI_SCAN_TIMEOUT_MS 10000
 
@@ -13,7 +13,7 @@ bool wifi_security_supported(WifiSecurity security);
 typedef struct {
     WifiNetwork networks[WIFI_MAX_NETWORKS];
     size_t count;
-    bool scanning,valid;
+    bool scanning,valid,cancelled;
     uint64_t scanned_at;
     uint32_t error;
 } WifiScan;

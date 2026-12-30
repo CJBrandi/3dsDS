@@ -12,16 +12,20 @@ int main(void) {
     const uint8_t print[]={12,0,0,0,0,0,1,'h','i','\n'};
     packet(print,sizeof print);
     assert(!strcmp(f.lines[0],"hi"));
-    /* Coalesced keepalives and multiple prints. */
+    /* Coalesced keepalives and multiple prints (each tag-12 frame ends a line). */
     uint8_t combined[]={0,0,0,8,12,0,0,0,0,0,2,'A',0,8,12,0,0,0,0,0,3,'B'};
     feed_receive(&f,combined,sizeof combined);
-    assert(!strcmp(f.lines[1],"AB"));
+    assert(!strcmp(f.lines[1],"A") && !strcmp(f.lines[2],"B"));
     uint8_t error[]={11,0,0,0,0,0,4,0,1,0xff,0xff,0xff,0xff,1,0,3,'b','a','d',0,3,'l','o','c',0,5,'s','t','a','c','k'};
     packet(error,sizeof error);
-    assert(!strcmp(f.lines[2],"ERROR -1: bad"));
-    assert(!strcmp(f.lines[3],"loc")); assert(!strcmp(f.lines[4],"stack"));
+    assert(!strcmp(f.lines[3],"ERROR -1: bad"));
+    assert(!strcmp(f.lines[4],"loc")); assert(!strcmp(f.lines[5],"stack"));
     error[13]=0; packet(error,sizeof error);
-    assert(!strcmp(f.lines[5],"WARNING -1: bad"));
+    assert(!strcmp(f.lines[6],"WARNING -1: bad"));
+    /* Empty details/location/stack still terminates its line cleanly. */
+    uint8_t empty_err[]={11,0,0,0,0,0,5,0,1,0,0,0,7,1,0,0,0,0,0,0};
+    packet(empty_err,sizeof empty_err);
+    assert(!strcmp(f.lines[9],"ERROR 7: ") && f.column==0);
     unsigned row=f.row;
     error[14]=255; packet(error,sizeof error); assert(f.row==row);
     /* Abandoned partial frames cannot leak across connections. */
